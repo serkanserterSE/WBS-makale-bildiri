@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Yalnızca kendi betiklerimiz çalışır; API anahtarını korumak için. -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; img-src 'self' data:; object-src 'none'; base-uri 'none'">
+  <title>WBS Asistanı</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>WBS Asistanı</h1>
+    <p>Teknik şartnameden otomatik WBS çıkarımı ve %100 kuralı denetimi</p>
+  </header>
+
+  <nav class="stepper" aria-label="Aşamalar">
+    <button type="button" id="llmToggle" class="secondary side-toggle" aria-controls="llm-panel">⚙ LLM ayarları</button>
+    <ol id="stepper"></ol>
+    <button type="button" id="outputToggle" class="secondary side-toggle" aria-controls="output-panel">AI çıktıları</button>
+  </nav>
+
+  <main>
+    <section id="step-pdf" class="card" aria-labelledby="pdf-baslik">
+      <div class="card-head">
+        <h2 id="pdf-baslik">1. Teknik şartname (PDF)</h2>
+        <span id="pdf-rozet" class="badge">Dosya yok</span>
+      </div>
+
+      <label id="dropzone" class="dropzone" for="fileInput">
+        <strong>PDF dosyasını buraya sürükleyin</strong>
+        <span>veya seçmek için tıklayın (en fazla 20 MB)</span>
+        <input id="fileInput" type="file" accept=".pdf,application/pdf" class="visually-hidden">
+      </label>
+      <p class="hint">Dosya tarayıcınızda okunur. Metni, siz promptu onaylamadan hiçbir yere gönderilmez.</p>
+      <p id="pdf-durum" class="status" role="status"></p>
+
+      <div id="sonuc" hidden>
+        <dl class="stats">
+          <div><dt>Dosya</dt><dd id="stat-ad"></dd></div>
+          <div><dt>Sayfa</dt><dd id="stat-sayfa"></dd></div>
+          <div><dt>Kelime</dt><dd id="stat-kelime"></dd></div>
+          <div><dt>Karakter</dt><dd id="stat-karakter"></dd></div>
+        </dl>
+        <div class="actions">
+          <button type="button" id="clearBtn" class="secondary">Dosyayı kaldır</button>
+        </div>
+        <h3>Çıkarılan metin</h3>
+        <pre id="onizleme" tabindex="0"></pre>
+      </div>
+    </section>
+
+    <section id="step-req" class="card" aria-labelledby="req-baslik" hidden>
+      <div class="card-head">
+        <h2 id="req-baslik">2. Gereksinim çıkarımı</h2>
+        <span id="req-rozet" class="badge">PDF bekleniyor</span>
+      </div>
+      <p class="hint">Promptu inceleyip onaylayın. Model gereksinimleri çıkarınca listeyi kontrol edip sonraki adıma geçin.</p>
+      <div class="actions"><button type="button" id="reqPromptBtn" hidden>Promptu hazırla</button></div>
+      <div id="req-runner"></div>
+      <div id="req-liste"></div>
+      <div class="actions"><button type="button" id="restartBtn" class="secondary" hidden>Baştan başlat</button></div>
+    </section>
+
+    <section id="step-wbs" class="card" aria-labelledby="wbs-baslik" hidden>
+      <div class="card-head">
+        <h2 id="wbs-baslik">3. WBS üretimi ve %100 kuralı</h2>
+        <span id="wbs-rozet" class="badge">Gereksinim bekleniyor</span>
+      </div>
+      <p class="hint">Promptu onaylayın; WBS üretilince durum kartındaki ana düğmeyle ilerleyin.</p>
+      <div class="actions"><button type="button" id="wbsPromptBtn" hidden>WBS promptunu hazırla</button></div>
+      <div id="wbs-runner"></div>
+      <div id="wbs-sonuc"></div>
+    </section>
+
+  </main>
+
+  <div id="step-nav" class="step-nav"></div>
+
+  <aside id="llm-panel" class="sidebar left" aria-labelledby="llm-baslik" hidden>
+    <div class="sidebar-head">
+      <h2 id="llm-baslik">LLM bağlantısı</h2>
+      <span id="llm-rozet" class="badge">Test edilmedi</span>
+      <button type="button" class="link" data-close aria-label="LLM ayarlarını kapat">Kapat ✕</button>
+    </div>
+    <form id="llm-form" autocomplete="off">
+      <div class="grid">
+        <label>Sağlayıcı
+          <select id="provider"></select>
+        </label>
+        <label>API adresi (Base URL)
+          <input id="baseUrl" type="url" spellcheck="false" placeholder="https://...">
+        </label>
+        <label>API anahtarı
+          <span class="row">
+            <input id="apiKey" type="password" spellcheck="false" autocomplete="off">
+            <button type="button" id="toggleKey" class="secondary">Göster</button>
+          </span>
+        </label>
+        <label>Model
+          <span class="row">
+            <input id="model" list="modelList" spellcheck="false" placeholder="Model adı">
+            <button type="button" id="fetchModels" class="secondary">Modelleri getir</button>
+          </span>
+          <datalist id="modelList"></datalist>
+        </label>
+      </div>
+
+      <label class="check">
+        <input id="remember" type="checkbox">
+        Anahtarı bu tarayıcıda hatırla (işaretlenmezse sekme kapanınca silinir)
+      </label>
+      <p id="providerHint" class="hint"></p>
+
+      <div class="actions">
+        <button type="submit">Kaydet</button>
+        <button type="button" id="testBtn" class="secondary">Bağlantıyı test et</button>
+        <button type="button" id="forgetBtn" class="link">Kayıtlı anahtarları sil</button>
+      </div>
+      <p id="llm-durum" class="status" role="status"></p>
+    </form>
+  </aside>
+
+  <aside id="output-panel" class="sidebar right" aria-labelledby="output-baslik" hidden>
+    <div class="sidebar-head">
+      <h2 id="output-baslik">Yapay zekâ çıktıları</h2>
+      <button type="button" class="link" data-close aria-label="Çıktı panelini kapat">Kapat ✕</button>
+    </div>
+    <p class="hint empty">Henüz çıktı yok. Bir promptu onayladığınızda modelin yanıtı ve çalışma kaydı burada görünür.</p>
+    <section><h3>Gereksinim çıkarımı</h3><div id="req-log"></div></section>
+    <section><h3>WBS ve denetim</h3><div id="wbs-log"></div></section>
+  </aside>
+  <div id="backdrop" class="backdrop" hidden></div>
+
+  <script src="vendor/p5/p5.min.js"></script>
+  <script src="vendor/pdfmake/pdfmake.min.js"></script>
+  <script src="vendor/pdfmake/vfs_fonts.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
